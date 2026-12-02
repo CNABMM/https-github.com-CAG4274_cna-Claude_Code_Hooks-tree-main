@@ -33,6 +33,30 @@ async function api(method, path, body, opts = {}) {
   if (!res.ok) throw Object.assign(new Error(data?.error || `Request failed (${res.status})`), { status: res.status, data });
   return data;
 }
+/**
+ * Visible auto-refresh countdown. Calls onRefresh() every `secs` seconds and shows the time left, with a "Refresh now" button.
+ * onRefresh may return 'stop' to end the timer. The timer ends by itself when its element leaves the page.
+ */
+function refreshTimer(secs, onRefresh) {
+  const label = document.createTextNode('');
+  let left = secs; let stopped = false; let busy = false;
+  const render = () => { label.textContent = stopped ? 'Auto-refresh stopped. ' : `Refreshing in ${left}s. `; };
+  const run = async () => {
+    if (busy) return; busy = true;
+    try { if ((await onRefresh()) === 'stop') stopped = true; } catch { /* keep the old data; try again next time */ } finally { busy = false; left = secs; render(); }
+  };
+  const btn = h('button', { class: 'link', type: 'button', onclick: run }, 'Refresh now');
+  const el = h('p', { class: 'muted' }, label, btn);
+  render();
+  const id = setInterval(() => {
+    if (!el.isConnected && el.dataset.mounted) { clearInterval(id); return; }
+    if (el.isConnected) el.dataset.mounted = '1';
+    if (stopped) return;
+    if (--left <= 0) run(); else render();
+  }, 1000);
+  return el;
+}
+
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; setTimeout(() => { t.hidden = true; }, 4000); }
 const errBox = (e) => h('div', { class: 'alert err', role: 'alert' }, e.message || String(e));
 
@@ -54,7 +78,7 @@ async function viewNew() {
   const profiles = await api('GET', '/profiles');
   const q = await api('GET', '/queue');
   const result = h('div', { 'aria-live': 'polite' });
-  const sel = h('select', { id: 'profile', required: true }, h('option', { value: '' }, '— choose a profile —'), profiles.map((p) => h('option', { value: p.id }, p.name + (p.credentialed ? ' (credentialed)' : ''))));
+  const sel = h('select', { id: 'profile', required: true }, h('option', { value: '' }, '— choose a vulnerability scan profile —'), profiles.map((p) => h('option', { value: p.id }, p.name + (p.credentialed ? ' (credentialed)' : ''))));
   const ta = h('textarea', { id: 'targets', placeholder: '10.20.1.15, server01.example.com', 'aria-describedby': 'tg-hint' });
   const ref = h('input', { id: 'ref', maxlength: 100, placeholder: 'e.g. INC0012345 or a vulnerability ID' });
   const file = h('input', { id: 'csv', type: 'file', accept: '.csv,text/csv' });
@@ -94,8 +118,16 @@ async function viewNew() {
       submit.disabled = true;
       try {
         const r = await api('POST', '/jobs', { profile_id: Number(sel.value), targets: ta.value.split(/[,\r\n]+/).map((s) => s.trim()).filter(Boolean), reference: ref.value.trim() || undefined, picks });
+        const statusEl = h('dd', null, badge(r.status || 'Queued'));
+        const posEl = h('dd', null, String(r.queue_position));
+        const TERMINAL = ['Completed', 'Failed', 'Cancelled', 'Stopped', 'Expired'];
         result.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'alert ok', role: 'status' }, 'Your scan request is queued.'),
-          h('dl', { class: 'kv' }, h('dt', null, 'Job ID'), h('dd', { class: 'mono' }, r.job_id), h('dt', null, 'Queue position'), h('dd', null, String(r.queue_position)), h('dt', null, 'Targets accepted'), h('dd', null, String(r.accepted))),
+          h('dl', { class: 'kv' }, h('dt', null, 'Job ID'), h('dd', { class: 'mono' }, r.job_id), h('dt', null, 'Status'), statusEl, h('dt', null, 'Queue position'), posEl, h('dt', null, 'Targets accepted'), h('dd', null, String(r.accepted))),
+          refreshTimer(10, async () => { // status refreshes every 10 seconds until the job finishes
+            const j = await api('GET', `/jobs/${r.job_id}`);
+            statusEl.replaceChildren(badge(j.status)); posEl.textContent = j.queue_position ? String(j.queue_position) : '—';
+            return TERMINAL.includes(j.status) ? 'stop' : undefined;
+          }),
           h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: `#/jobs/${r.job_id}` }, 'Track this job'), h('a', { class: 'btn', href: '#/new' }, 'Submit another'))));
         ta.value = ''; file.value = '';
       } catch (e) { result.replaceChildren(errBox(e)); if (e.data?.needsPick) renderValidation(e.data); }
@@ -120,11 +152,10 @@ async function viewJobs() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const scope = params.get('scope') === 'all' && can('jobs.view_all') ? 'all' : 'mine';
   const jobs = await api('GET', `/jobs?scope=${scope}`);
-  const hasActive = jobs.some((j) => !['Completed', 'Failed', 'Cancelled', 'Stopped', 'Expired'].includes(j.status));
-  if (hasActive) timer = setTimeout(route, 5000);
   const hdr = ['Job', 'Profile', ...(scope === 'all' ? ['Requester'] : []), 'Targets', 'Status', 'Submitted'];
   return h('div', null, h('div', { class: 'bar' }, h('h1', null, scope === 'all' ? 'All jobs' : 'My jobs'),
     can('jobs.view_all') ? h('a', { class: 'btn', href: scope === 'all' ? '#/jobs' : '#/jobs?scope=all' }, scope === 'all' ? 'Show only mine' : 'Show all jobs') : null),
+  refreshTimer(10, async () => { await route(); return 'stop'; }), // the page re-renders (and starts a fresh timer) every 10 seconds
   h('div', { class: 'card' }, table(hdr, jobs.map((j) => h('tr', null,
     h('td', null, h('a', { href: `#/jobs/${j.id}`, class: 'mono' }, j.id.slice(0, 8)), j.is_test_run ? ' ' : '', j.is_test_run ? badge('test run', 'b-info') : ''),
     h('td', null, j.profile_name, j.reference ? h('div', { class: 'muted' }, j.reference) : null),
