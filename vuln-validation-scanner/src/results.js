@@ -10,7 +10,7 @@ export const REASON_TEXT = {
   authentication_failed: 'authentication failed',
   plugin_not_run: 'plugin not run',
   scan_timeout: 'scan timeout',
-  asset_not_matched: 'asset not matched (ambiguous asset)', // RES-08
+  asset_not_matched: 'ambiguous asset', // RES-08: shown as Not assessed (ambiguous asset)
 };
 const OPEN_STATES = new Set(['OPEN', 'REOPENED']);
 

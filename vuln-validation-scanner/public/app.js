@@ -297,7 +297,7 @@ async function route() {
     if (!r || (r.perm && !can(r.perm))) { main.replaceChildren(h('h1', null, 'Not available'), h('p', null, 'You do not have access to this page.')); return; }
     const el = await r.view(hash.match(r.re));
     main.replaceChildren(el);
-  } catch (e) { if (e.message !== 'Signed out') main.replaceChildren(h('h1', null, 'Something went wrong'), errBox(e)); }
+  } catch (e) { if (e.message !== 'Signed out') main.replaceChildren(h('h1', null, e.status === 403 ? 'Access denied' : 'Something went wrong'), e.status === 403 ? h('p', null, 'You do not have access to this item. The attempt has been logged.') : errBox(e)); }
 }
 let a11yFocus = false;
 window.addEventListener('hashchange', () => { a11yFocus = true; route(); });

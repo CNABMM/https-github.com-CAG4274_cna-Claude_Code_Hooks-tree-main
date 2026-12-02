@@ -14,7 +14,9 @@ before(async () => {
   db = await import('../src/db.js');
   allowHost(cfg.baseUrl);
   seedDev();
-  server = http.createServer(createApp());
+  // Tests poll every 250 ms (~240 req/min per user); the default per-user API limit is 120/min, which made runs timing-dependent.
+  db.run("INSERT INTO settings(key, value) VALUES('api_rate_limit_per_minute', '1000')");
+  server =http.createServer(createApp());
   await new Promise((r) => server.listen(cfg.port, r));
   workerMod.startWorker();
 });
