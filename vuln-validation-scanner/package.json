@@ -1,0 +1,21 @@
+{
+  "name": "vuln-validation-scanner",
+  "version": "0.1.0",
+  "description": "Vulnerability Validation Scanner portal (RTM v2.0) - self-service fix validation on top of the Tenable VM API",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 test/"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "jose": "^6.2.18",
+    "nodemailer": "^10.6.0",
+    "pdfkit": "^0.20.2"
+  }
+}
