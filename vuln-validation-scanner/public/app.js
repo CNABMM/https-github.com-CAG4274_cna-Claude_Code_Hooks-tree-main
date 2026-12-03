@@ -153,16 +153,24 @@ async function viewJobs() {
   const scope = params.get('scope') === 'all' && can('jobs.view_all') ? 'all' : 'mine';
   const jobs = await api('GET', `/jobs?scope=${scope}`);
   const hdr = ['Job', 'Profile', ...(scope === 'all' ? ['Requester'] : []), 'Targets', 'Status', 'Submitted'];
-  return h('div', null, h('div', { class: 'bar' }, h('h1', null, scope === 'all' ? 'All jobs' : 'My jobs'),
-    can('jobs.view_all') ? h('a', { class: 'btn', href: scope === 'all' ? '#/jobs' : '#/jobs?scope=all' }, scope === 'all' ? 'Show only mine' : 'Show all jobs') : null),
-  refreshTimer(10, async () => { await route(); return 'stop'; }), // the page re-renders (and starts a fresh timer) every 10 seconds
-  h('div', { class: 'card' }, table(hdr, jobs.map((j) => h('tr', null,
+  const table_ = (list) => table(hdr, list.map((j) => h('tr', null,
     h('td', null, h('a', { href: `#/jobs/${j.id}`, class: 'mono' }, j.id.slice(0, 8)), j.is_test_run ? ' ' : '', j.is_test_run ? badge('test run', 'b-info') : ''),
     h('td', null, j.profile_name, j.reference ? h('div', { class: 'muted' }, j.reference) : null),
     scope === 'all' ? h('td', null, j.requester_email) : null,
     h('td', null, String(j.target_count)),
     h('td', null, badge(j.status), j.status === 'Queued' ? ` #${j.queue_position}` : ''),
-    h('td', null, local(j.created_at)))), 'No jobs yet. Start with "New scan".')));
+    h('td', null, local(j.created_at)))), 'No jobs yet. Start with "New scan".');
+  const inProgress = (list) => list.some((j) => !['Completed', 'Failed', 'Cancelled', 'Stopped', 'Expired'].includes(j.status));
+  const card = h('div', { class: 'card' }, table_(jobs));
+  // Only the jobs card refreshes (the title, buttons and countdown stay put), and only while a submitted job is in progress.
+  const timer_ = inProgress(jobs) ? refreshTimer(10, async () => {
+    const fresh = await api('GET', `/jobs?scope=${scope}`);
+    card.replaceChildren(table_(fresh));
+    return inProgress(fresh) ? undefined : 'stop';
+  }) : null;
+  return h('div', null, h('div', { class: 'bar' }, h('h1', null, scope === 'all' ? 'All jobs' : 'My jobs'),
+    can('jobs.view_all') ? h('a', { class: 'btn', href: scope === 'all' ? '#/jobs' : '#/jobs?scope=all' }, scope === 'all' ? 'Show only mine' : 'Show all jobs') : null),
+  timer_, card);
 }
 
 async function viewJob(id) {
